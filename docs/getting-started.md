@@ -7,7 +7,7 @@ Install the crate, build one `Feed` with validated `FeedTimestamp` values, and s
 Use Rust 1.99 or later with Laravel for Rust 0.3.
 
 ```shellscript
-cargo add laravel-rust-feed --git https://github.com/bowerbird-si/laravel-rust-feed
+cargo add laravel-rust-feed
 ```
 
 The default `laravel` feature adds HTTP response helpers. Disable default features with `--no-default-features` to render RSS, Atom, and JSON Feed strings without the framework.

@@ -1,6 +1,6 @@
 tagline = "RSS 2.0, Atom 1.0, and JSON Feed 1.1 builder and HTTP responses for Laravel for Rust."
 lead = "Build one typed feed model and render spec-validated RSS 2.0, Atom 1.0, and JSON Feed 1.1 documents with UTC timestamps, enclosures, and Laravel for Rust HTTP responses."
-install = "cargo add laravel-rust-feed --git https://github.com/bowerbird-si/laravel-rust-feed"
+install = "cargo add laravel-rust-feed"
 
 [[feature]]
 title = "Three formats from one model"
