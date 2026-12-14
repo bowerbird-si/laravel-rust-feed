@@ -595,3 +595,132 @@ fn blank_required_fields_and_malformed_email_are_rejected() {
         assert!(matches!(feed.render_atom(), Err(FeedError::InvalidEmail)));
     }
 }
+
+#[test]
+fn url_atom_id_mime_language_rss_description_and_guid_regressions() {
+    let ts = FeedTimestamp::from_ymd_hms(2026, 12, 14, 12, 0, 0).unwrap();
+
+    // Malformed URLs with multiple fragments or stray brackets are rejected.
+    for bad_url in [
+        "https://example.com/a#b#c",
+        "https://example.com/a[1]",
+        "https://example.com/a?x=[1]",
+        "https://example.com/a#b[1]",
+    ] {
+        let feed = Feed::new("News", bad_url, "Site news");
+        assert!(
+            matches!(feed.render_rss(), Err(FeedError::InvalidUrl("feed.link"))),
+            "accepted bad URL {bad_url}"
+        );
+    }
+
+    // Valid IPv6 URL still passes.
+    assert!(
+        Feed::new("News", "https://[2001:db8::1]:8443/feed#top", "Site news")
+            .render_rss()
+            .is_ok()
+    );
+
+    // Malformed Atom IDs with brackets or multiple fragments are rejected.
+    for bad_id in [
+        "tag:example.com,2026:post[1]",
+        "urn:example:item#a#b",
+        "https://example.com/a#b#c",
+    ] {
+        let feed = Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .with_updated(ts)
+            .with_id(bad_id);
+        assert!(
+            matches!(feed.render_atom(), Err(FeedError::InvalidAtomId("feed.id"))),
+            "accepted bad Atom ID {bad_id}"
+        );
+    }
+
+    // Malformed MIME types are rejected across all formats.
+    for bad_mime in [
+        "audio",
+        "audio/",
+        "/mpeg",
+        "audio/mpeg/extra",
+        "audio/mpeg; badparam",
+    ] {
+        let item = FeedItem::new(ENTRY_ID, "Post", ENTRY_URL)
+            .with_published(ts)
+            .with_enclosure(FeedEnclosure::new(MEDIA, 10, bad_mime));
+        let feed = Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .add_item(item);
+        assert!(
+            matches!(feed.render_rss(), Err(FeedError::InvalidMimeType)),
+            "accepted bad MIME {bad_mime}"
+        );
+        assert!(matches!(feed.render_atom(), Err(FeedError::InvalidMimeType)));
+        assert!(matches!(feed.render_json(), Err(FeedError::InvalidMimeType)));
+    }
+    let parameterized_mime = FeedItem::new(ENTRY_ID, "Post", ENTRY_URL)
+        .with_published(ts)
+        .with_enclosure(FeedEnclosure::new(MEDIA, 10, "audio/ogg; codecs=\"opus\""));
+    assert!(
+        Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .add_item(parameterized_mime)
+            .render_rss()
+            .is_ok()
+    );
+
+    // Malformed BCP 47 language tags are rejected; valid tags pass.
+    for bad_lang in ["", "en_US", "-en", "en-", "en--US", "123", "en US", "x"] {
+        let feed = Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .with_updated(ts)
+            .with_language(bad_lang);
+        assert!(
+            matches!(feed.render_rss(), Err(FeedError::InvalidLanguage)),
+            "accepted bad language {bad_lang}"
+        );
+        assert!(matches!(feed.render_atom(), Err(FeedError::InvalidLanguage)));
+        assert!(matches!(feed.render_json(), Err(FeedError::InvalidLanguage)));
+    }
+    for good_lang in ["en", "en-US", "zh-Hant-TW", "es-419"] {
+        let feed = Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .with_updated(ts)
+            .with_language(good_lang);
+        assert!(feed.render_atom().is_ok(), "rejected valid language {good_lang}");
+        assert!(feed.render_json().is_ok());
+    }
+
+    // RSS plain-text summary & content_text fallback are HTML-escaped so literal tags stay text.
+    let html_like_summary = Feed::new("News", HOME, "Site news").add_item(
+        FeedItem::new("item-1", "Post", ENTRY_URL).with_summary("Use <em>emphasis</em> & \"quotes\""),
+    );
+    let rss_xml = html_like_summary.render_rss().unwrap();
+    let doc = Document::parse(&rss_xml).unwrap();
+    let channel = child(doc.root_element(), None, "channel");
+    let item = child(channel, None, "item");
+    assert_eq!(
+        child(item, None, "description").text(),
+        Some("Use &lt;em&gt;emphasis&lt;/em&gt; &amp; &quot;quotes&quot;")
+    );
+
+    let html_like_text = Feed::new("News", HOME, "Site news").add_item(
+        FeedItem::new("item-2", "Post", ENTRY_URL).with_content_text("Plain <script>alert(1)</script>"),
+    );
+    let rss_text_xml = html_like_text.render_rss().unwrap();
+    let doc2 = Document::parse(&rss_text_xml).unwrap();
+    let item2 = child(child(doc2.root_element(), None, "channel"), None, "item");
+    assert_eq!(
+        child(item2, None, "description").text(),
+        Some("Plain &lt;script&gt;alert(1)&lt;/script&gt;")
+    );
+
+    // RSS rejects GUIDs containing characters that XML serialization would strip.
+    let bad_guid_feed = Feed::new("News", HOME, "Site news")
+        .add_item(FeedItem::new("ab", "First", ENTRY_URL))
+        .add_item(FeedItem::new("a\0b", "Second", ENTRY_URL));
+    assert!(matches!(
+        bad_guid_feed.render_rss(),
+        Err(FeedError::InvalidItemId)
+    ));
+}

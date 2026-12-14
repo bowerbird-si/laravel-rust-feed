@@ -42,7 +42,7 @@ See the [compiled example](https://github.com/bowerbird-si/laravel-rust-feed/blo
 
 The default `laravel` feature provides `Feed::to_response`, `to_response_with_cache_control`, `to_rss_response`, `to_atom_response`, and `to_json_response`. Install with `--no-default-features` to build and render feeds without Laravel.
 
-Read [Getting started](https://oss.bowerbird.si/feed/docs/getting-started/) for Laravel routes, enclosures, timestamps, and format-specific validation rules.
+Read [Getting started](https://github.com/bowerbird-si/laravel-rust-feed/blob/main/docs/getting-started.md) for Laravel routes, enclosures, timestamps, and format-specific validation rules.
 
 ## Compatibility
 
@@ -53,7 +53,7 @@ Read [Getting started](https://oss.bowerbird.si/feed/docs/getting-started/) for 
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-15 tests (counted by `kit readme`)
+16 tests (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

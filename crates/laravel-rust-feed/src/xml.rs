@@ -49,6 +49,7 @@ pub(crate) fn rss(feed: &Feed) -> Result<String, FeedError> {
         xml.element("lastBuildDate", &updated.to_rfc2822());
     }
     for item in &feed.items {
+        validation::rss_guid(&item.id)?;
         if item.guid_is_permalink {
             validation::url("item.id", &item.id)?;
         }
@@ -71,10 +72,10 @@ fn rss_item(xml: &mut Xml, item: &FeedItem, authors: &[FeedAuthor]) {
     xml.start("item", &[]);
     xml.element("title", &item.title);
     xml.element("link", &item.link);
-    xml.optional(
-        "description",
-        item.summary.as_deref().or(item.content_text.as_deref()),
-    );
+    if let Some(plain) = item.summary.as_deref().or(item.content_text.as_deref()) {
+        let html_safe = escape_html(plain);
+        xml.element("description", &html_safe);
+    }
     xml.optional("content:encoded", item.content_html.as_deref());
     let permalink = if item.guid_is_permalink { "true" } else { "false" };
     xml.text_element("guid", &item.id, &[("isPermaLink", permalink)]);
@@ -211,6 +212,21 @@ fn atom_author(xml: &mut Xml, author: &FeedAuthor) {
     xml.optional("uri", author.url.as_deref());
     xml.optional("email", author.email.as_deref());
     xml.end("author");
+}
+
+fn escape_html(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Element and attribute names are static renderer constants. All values pass through escaping.

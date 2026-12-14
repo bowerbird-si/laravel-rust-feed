@@ -93,6 +93,39 @@ pub enum FeedError {
     /// ```
     #[error("JSON Feed item identifiers must be unique")]
     DuplicateItemId,
+    /// An item identifier contains characters that cannot be represented verbatim in RSS XML.
+    ///
+    /// ```
+    /// use laravel_rust_feed::{Feed, FeedError, FeedItem};
+    ///
+    /// let feed = Feed::new("News", "https://example.com", "Site news")
+    ///     .add_item(FeedItem::new("a\0b", "Post", "https://example.com/post"));
+    /// assert!(matches!(feed.render_rss(), Err(FeedError::InvalidItemId)));
+    /// ```
+    #[error("item identifier contains characters invalid in XML")]
+    InvalidItemId,
+    /// An enclosure MIME type is not a valid `type/subtype` media type.
+    ///
+    /// ```
+    /// use laravel_rust_feed::{Feed, FeedEnclosure, FeedError, FeedItem};
+    ///
+    /// let item = FeedItem::new("first", "Post", "https://example.com/post")
+    ///     .with_enclosure(FeedEnclosure::new("https://example.com/a.mp3", 10, "audio"));
+    /// let feed = Feed::new("News", "https://example.com", "Site news").add_item(item);
+    /// assert!(matches!(feed.render_rss(), Err(FeedError::InvalidMimeType)));
+    /// ```
+    #[error("invalid enclosure MIME type")]
+    InvalidMimeType,
+    /// A feed language tag is not a valid BCP 47 tag.
+    ///
+    /// ```
+    /// use laravel_rust_feed::{Feed, FeedError};
+    ///
+    /// let feed = Feed::new("News", "https://example.com", "Site news").with_language("en_US");
+    /// assert!(matches!(feed.render_json(), Err(FeedError::InvalidLanguage)));
+    /// ```
+    #[error("invalid BCP 47 language tag")]
+    InvalidLanguage,
     /// The supplied cache policy is blank or cannot be used as an HTTP header value.
     ///
     /// ```

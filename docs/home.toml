@@ -8,7 +8,7 @@ text = "Construct `Feed` and `FeedItem` once and render RSS 2.0, Atom 1.0 (RFC 4
 
 [[feature]]
 title = "Protocol validation"
-text = "Validates `http(s)` URLs, absolute Atom IRIs, required Atom timestamps and authors, unique item IDs, UTC dates (`1970–9999`), and XML escaping with control-character stripping."
+text = "Validates `http(s)` URLs, absolute Atom IRIs, MIME types, BCP 47 language tags, XML-safe RSS GUIDs, required Atom timestamps and authors, unique JSON Feed item IDs, UTC dates (`1970–9999`), and XML/HTML escaping."
 
 [[feature]]
 title = "Rich entries and enclosures"
