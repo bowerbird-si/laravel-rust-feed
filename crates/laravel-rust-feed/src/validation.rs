@@ -70,7 +70,7 @@ pub(crate) fn url(field: &'static str, value: &str) -> Result<(), FeedError> {
     if !http_scheme(scheme) {
         return Err(FeedError::InvalidUrl(field));
     }
-    if valid_authority_and_tail(rest) {
+    if valid_authority_and_tail(rest, false) {
         Ok(())
     } else {
         Err(FeedError::InvalidUrl(field))
@@ -94,7 +94,7 @@ pub(crate) fn atom_id(field: &'static str, value: &str) -> Result<(), FeedError>
     }
 
     let valid_body = if let Some(after_slashes) = rest.strip_prefix("//") {
-        valid_authority_and_tail(after_slashes)
+        valid_authority_and_tail(after_slashes, true)
     } else {
         valid_path_query_fragment(rest)
     };
@@ -105,10 +105,15 @@ pub(crate) fn atom_id(field: &'static str, value: &str) -> Result<(), FeedError>
     }
 }
 
-fn valid_authority_and_tail(rest: &str) -> bool {
+fn valid_authority_and_tail(rest: &str, allow_empty_authority: bool) -> bool {
     let split_at = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(split_at);
-    iri_characters(authority, true) && valid_authority(authority) && valid_path_query_fragment(tail)
+    let authority_ok = if authority.is_empty() {
+        allow_empty_authority && !tail.is_empty()
+    } else {
+        iri_characters(authority, true) && valid_authority(authority)
+    };
+    authority_ok && valid_path_query_fragment(tail)
 }
 
 fn valid_path_query_fragment(tail: &str) -> bool {
@@ -173,64 +178,220 @@ fn is_iri_ucschar(ch: char) -> bool {
 }
 
 fn valid_mime_type(value: &str) -> bool {
-    let mut parts = value.split(';');
-    let Some(essence) = parts.next() else {
+    let bytes = value.as_bytes();
+    let Some(slash) = bytes.iter().position(|&b| b == b'/') else {
         return false;
     };
-    let Some((ty, subtype)) = essence.trim().split_once('/') else {
-        return false;
-    };
-    if !is_http_token(ty) || !is_http_token(subtype) {
+    if !is_http_token(&value[..slash]) {
         return false;
     }
-    for param in parts {
-        let param = param.trim();
-        let Some((name, val)) = param.split_once('=') else {
-            return false;
-        };
-        let name = name.trim();
-        let val = val.trim();
-        if !is_http_token(name) || val.is_empty() {
+    let mut pos = slash + 1;
+    let subtype_start = pos;
+    while pos < bytes.len() && is_http_tchar(bytes[pos]) {
+        pos += 1;
+    }
+    if pos == subtype_start {
+        return false;
+    }
+
+    while pos < bytes.len() {
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+            pos += 1;
+        }
+        if pos >= bytes.len() || bytes[pos] != b';' {
             return false;
         }
-        let valid_val = if let Some(quoted) = val.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-            quoted
-                .chars()
-                .all(|c| xml_character(c) && !c.is_control() && c != '"')
-        } else {
-            is_http_token(val)
-        };
-        if !valid_val {
+        pos += 1;
+        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+            pos += 1;
+        }
+        let name_start = pos;
+        while pos < bytes.len() && is_http_tchar(bytes[pos]) {
+            pos += 1;
+        }
+        if pos == name_start || pos >= bytes.len() || bytes[pos] != b'=' {
             return false;
+        }
+        pos += 1;
+        if pos >= bytes.len() {
+            return false;
+        }
+        if bytes[pos] == b'"' {
+            pos += 1;
+            let mut closed = false;
+            while pos < bytes.len() {
+                let b = bytes[pos];
+                if b == b'\\' {
+                    pos += 1;
+                    if pos >= bytes.len() || !is_quoted_pair_byte(bytes[pos]) {
+                        return false;
+                    }
+                    pos += 1;
+                } else if b == b'"' {
+                    pos += 1;
+                    closed = true;
+                    break;
+                } else if is_qdtext_byte(b) {
+                    pos += 1;
+                } else {
+                    return false;
+                }
+            }
+            if !closed {
+                return false;
+            }
+        } else {
+            let val_start = pos;
+            while pos < bytes.len() && is_http_tchar(bytes[pos]) {
+                pos += 1;
+            }
+            if pos == val_start {
+                return false;
+            }
         }
     }
     true
 }
 
+fn is_http_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
+}
+
+fn is_qdtext_byte(b: u8) -> bool {
+    matches!(b, b'\t' | b' ' | 0x21 | 0x23..=0x5B | 0x5D..=0x7E | 0x80..=0xFF)
+}
+
+fn is_quoted_pair_byte(b: u8) -> bool {
+    matches!(b, b'\t' | b' ' | 0x21..=0x7E | 0x80..=0xFF)
+}
+
 fn is_http_token(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+    !value.is_empty() && value.bytes().all(is_http_tchar)
 }
 
 fn valid_language_tag(value: &str) -> bool {
-    let mut subtags = value.split('-');
-    let Some(first) = subtags.next() else {
-        return false;
-    };
-    let first_valid = ((2..=8).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic()))
-        || first.eq_ignore_ascii_case("x")
-        || first.eq_ignore_ascii_case("i");
-    if !first_valid {
+    const GRANDFATHERED: &[&str] = &[
+        "en-GB-oed",
+        "i-ami",
+        "i-bnn",
+        "i-default",
+        "i-enochian",
+        "i-hak",
+        "i-klingon",
+        "i-lux",
+        "i-mingo",
+        "i-navajo",
+        "i-pwn",
+        "i-tao",
+        "i-tay",
+        "i-tsu",
+        "sgn-BE-FR",
+        "sgn-BE-NL",
+        "sgn-CH-DE",
+        "art-lojban",
+        "cel-gaulish",
+        "no-bok",
+        "no-nyn",
+        "zh-guoyu",
+        "zh-hakka",
+        "zh-min",
+        "zh-min-nan",
+        "zh-xiang",
+    ];
+    if GRANDFATHERED.iter().any(|tag| tag.eq_ignore_ascii_case(value)) {
+        return true;
+    }
+
+    let parts: Vec<&str> = value.split('-').collect();
+    if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
         return false;
     }
-    let rest: Vec<&str> = subtags.collect();
-    if (first.eq_ignore_ascii_case("x") || first.eq_ignore_ascii_case("i")) && rest.is_empty() {
+
+    let is_alpha = |s: &str| s.bytes().all(|b| b.is_ascii_alphabetic());
+    let is_alnum = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric());
+    let is_digit = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+
+    if parts[0].eq_ignore_ascii_case("x") {
+        return parts.len() >= 2
+            && parts[1..]
+                .iter()
+                .all(|p| (1..=8).contains(&p.len()) && is_alnum(p));
+    }
+
+    let lang = parts[0];
+    if !is_alpha(lang) || !(2..=8).contains(&lang.len()) {
         return false;
     }
-    rest.iter()
-        .all(|subtag| (1..=8).contains(&subtag.len()) && subtag.bytes().all(|b| b.is_ascii_alphanumeric()))
+    let mut i = 1;
+
+    if lang.len() <= 3 {
+        let mut extlangs = 0;
+        while i < parts.len() && extlangs < 3 && parts[i].len() == 3 && is_alpha(parts[i]) {
+            i += 1;
+            extlangs += 1;
+        }
+    }
+
+    if i < parts.len() && parts[i].len() == 4 && is_alpha(parts[i]) {
+        i += 1;
+    }
+
+    if i < parts.len()
+        && ((parts[i].len() == 2 && is_alpha(parts[i])) || (parts[i].len() == 3 && is_digit(parts[i])))
+    {
+        i += 1;
+    }
+
+    let mut seen_variants: Vec<String> = Vec::new();
+    while i < parts.len() {
+        let p = parts[i];
+        let is_variant = ((5..=8).contains(&p.len()) && is_alnum(p))
+            || (p.len() == 4 && p.as_bytes()[0].is_ascii_digit() && is_alnum(p));
+        if !is_variant {
+            break;
+        }
+        let lower = p.to_ascii_lowercase();
+        if seen_variants.contains(&lower) {
+            return false;
+        }
+        seen_variants.push(lower);
+        i += 1;
+    }
+
+    let mut seen_singletons: Vec<u8> = Vec::new();
+    while i < parts.len() && parts[i].len() == 1 {
+        let singleton = parts[i].as_bytes()[0].to_ascii_lowercase();
+        if singleton == b'x' {
+            break;
+        }
+        if !singleton.is_ascii_alphanumeric() || seen_singletons.contains(&singleton) {
+            return false;
+        }
+        seen_singletons.push(singleton);
+        i += 1;
+        let mut ext_count = 0;
+        while i < parts.len() && (2..=8).contains(&parts[i].len()) && is_alnum(parts[i]) {
+            i += 1;
+            ext_count += 1;
+        }
+        if ext_count == 0 {
+            return false;
+        }
+    }
+
+    if i < parts.len() && parts[i].eq_ignore_ascii_case("x") {
+        i += 1;
+        let mut priv_count = 0;
+        while i < parts.len() && (1..=8).contains(&parts[i].len()) && is_alnum(parts[i]) {
+            i += 1;
+            priv_count += 1;
+        }
+        if priv_count == 0 {
+            return false;
+        }
+    }
+
+    i == parts.len()
 }
 
 fn valid_authority(authority: &str) -> bool {

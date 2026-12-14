@@ -614,10 +614,18 @@ fn url_atom_id_mime_language_rss_description_and_guid_regressions() {
         );
     }
 
-    // Valid IPv6 URL still passes.
+    // Valid IPv6 URL and file:/// Atom ID still pass.
     assert!(
         Feed::new("News", "https://[2001:db8::1]:8443/feed#top", "Site news")
             .render_rss()
+            .is_ok()
+    );
+    assert!(
+        Feed::new("News", HOME, "Site news")
+            .with_author(FeedAuthor::new("Editorial team"))
+            .with_updated(ts)
+            .with_id("file:///path/to/item")
+            .render_atom()
             .is_ok()
     );
 
@@ -644,6 +652,8 @@ fn url_atom_id_mime_language_rss_description_and_guid_regressions() {
         "/mpeg",
         "audio/mpeg/extra",
         "audio/mpeg; badparam",
+        "audio/ogg; codecs = opus",
+        "audio/ogg; codecs=\"unterminated",
     ] {
         let item = FeedItem::new(ENTRY_ID, "Post", ENTRY_URL)
             .with_published(ts)
@@ -658,19 +668,38 @@ fn url_atom_id_mime_language_rss_description_and_guid_regressions() {
         assert!(matches!(feed.render_atom(), Err(FeedError::InvalidMimeType)));
         assert!(matches!(feed.render_json(), Err(FeedError::InvalidMimeType)));
     }
-    let parameterized_mime = FeedItem::new(ENTRY_ID, "Post", ENTRY_URL)
-        .with_published(ts)
-        .with_enclosure(FeedEnclosure::new(MEDIA, 10, "audio/ogg; codecs=\"opus\""));
-    assert!(
-        Feed::new("News", HOME, "Site news")
-            .with_author(FeedAuthor::new("Editorial team"))
-            .add_item(parameterized_mime)
-            .render_rss()
-            .is_ok()
-    );
+    for good_mime in [
+        "audio/ogg; codecs=\"opus\"",
+        "application/example; p=\"a;b\"",
+        "text/plain; charset=utf-8; note=\"escaped \\\"quote\\\"\"",
+    ] {
+        let parameterized_mime = FeedItem::new(ENTRY_ID, "Post", ENTRY_URL)
+            .with_published(ts)
+            .with_enclosure(FeedEnclosure::new(MEDIA, 10, good_mime));
+        assert!(
+            Feed::new("News", HOME, "Site news")
+                .with_author(FeedAuthor::new("Editorial team"))
+                .add_item(parameterized_mime)
+                .render_rss()
+                .is_ok(),
+            "rejected valid MIME {good_mime}"
+        );
+    }
 
     // Malformed BCP 47 language tags are rejected; valid tags pass.
-    for bad_lang in ["", "en_US", "-en", "en-", "en--US", "123", "en US", "x"] {
+    for bad_lang in [
+        "",
+        "en_US",
+        "-en",
+        "en-",
+        "en--US",
+        "123",
+        "en US",
+        "x",
+        "en-u",
+        "i-foo",
+        "en-u-ca-u-tz",
+    ] {
         let feed = Feed::new("News", HOME, "Site news")
             .with_author(FeedAuthor::new("Editorial team"))
             .with_updated(ts)
@@ -682,7 +711,15 @@ fn url_atom_id_mime_language_rss_description_and_guid_regressions() {
         assert!(matches!(feed.render_atom(), Err(FeedError::InvalidLanguage)));
         assert!(matches!(feed.render_json(), Err(FeedError::InvalidLanguage)));
     }
-    for good_lang in ["en", "en-US", "zh-Hant-TW", "es-419"] {
+    for good_lang in [
+        "en",
+        "en-US",
+        "zh-Hant-TW",
+        "es-419",
+        "i-klingon",
+        "en-u-ca-gregory",
+        "x-custom-1",
+    ] {
         let feed = Feed::new("News", HOME, "Site news")
             .with_author(FeedAuthor::new("Editorial team"))
             .with_updated(ts)
