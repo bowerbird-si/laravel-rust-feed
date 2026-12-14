@@ -1,0 +1,112 @@
+tagline = "RSS 2.0, Atom 1.0, and JSON Feed 1.1 builder and HTTP responses for Laravel for Rust."
+lead = "Build one typed feed model and render spec-validated RSS 2.0, Atom 1.0, and JSON Feed 1.1 documents with UTC timestamps, enclosures, and Laravel for Rust HTTP responses."
+install = "cargo add laravel-rust-feed --git https://github.com/bowerbird-si/laravel-rust-feed"
+
+[[feature]]
+title = "Three formats from one model"
+text = "Construct `Feed` and `FeedItem` once and render RSS 2.0, Atom 1.0 (RFC 4287), and JSON Feed 1.1 with `Feed::render`, `render_rss`, `render_atom`, and `render_json`."
+
+[[feature]]
+title = "Protocol validation"
+text = "Validates `http(s)` URLs, absolute Atom IRIs, required Atom timestamps and authors, unique item IDs, UTC dates (`1970–9999`), and XML escaping with control-character stripping."
+
+[[feature]]
+title = "Rich entries and enclosures"
+text = "Supports summaries, HTML and plain-text bodies, categories, structured authors, and media enclosures (`<enclosure>`, Atom enclosure links, and JSON Feed attachments)."
+
+[[feature]]
+title = "Laravel HTTP responses"
+text = "Return `200 OK` responses with the exact format `Content-Type`, `X-Content-Type-Options: nosniff`, and configurable `Cache-Control`, or disable the `laravel` feature for standalone use."
+
+[[example]]
+title = "Render all three formats"
+text = "Build a `Feed` with a validated UTC timestamp and render RSS 2.0, Atom 1.0, and JSON Feed 1.1."
+lang = "rust"
+code = """
+use laravel_rust_feed::{Feed, FeedAuthor, FeedError, FeedFormat, FeedItem, FeedTimestamp};
+
+fn main() -> Result<(), FeedError> {
+    let published = FeedTimestamp::from_ymd_hms(2026, 12, 14, 12, 0, 0)?;
+    let entry = FeedItem::new(
+        "https://example.com/updates/first",
+        "First update",
+        "https://example.com/updates/first",
+    )
+    .with_summary("The first news update.")
+    .with_content_text("Welcome to our news feed.")
+    .with_published(published);
+    let feed = Feed::new("News", "https://example.com", "Updates from the site.")
+        .with_author(FeedAuthor::new("Editorial team"))
+        .add_item(entry);
+
+    for format in [FeedFormat::Rss, FeedFormat::Atom, FeedFormat::Json] {
+        println!("{}\\n{}\\n", format.content_type(), feed.render(format)?);
+    }
+    Ok(())
+}
+"""
+
+[[example]]
+title = "Serve feeds from Laravel routes"
+text = "Mount `/feed.xml`, `/atom.xml`, and `/feed.json` from one shared `Feed`."
+lang = "rust"
+code = """
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use laravel::Application;
+use laravel::http::{Response, StatusCode};
+use laravel_rust_feed::{Feed, FeedAuthor, FeedError, FeedFormat, FeedItem, FeedTimestamp};
+
+fn main() -> ExitCode {
+    let feed = match feed() {
+        Ok(feed) => Arc::new(feed),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    Application::configure()
+        .with_routing(move |routing, _| {
+            routing.routes(move |routes| {
+                for (path, format) in [
+                    ("/feed.xml", FeedFormat::Rss),
+                    ("/atom.xml", FeedFormat::Atom),
+                    ("/feed.json", FeedFormat::Json),
+                ] {
+                    let feed = Arc::new(
+                        (*feed)
+                            .clone()
+                            .with_self_url(format!("https://example.com{path}")),
+                    );
+                    routes.get(path, move || {
+                        let feed = Arc::clone(&feed);
+                        async move { serve(&feed, format) }
+                    });
+                }
+            });
+        })
+        .run()
+}
+
+fn feed() -> Result<Feed, FeedError> {
+    Ok(Feed::new("News", "https://example.com", "Updates from the site.")
+        .with_author(FeedAuthor::new("Editorial team"))
+        .add_item(
+            FeedItem::new(
+                "tag:example.com,2026:first",
+                "First update",
+                "https://example.com/first",
+            )
+            .with_content_text("Welcome to our news feed.")
+            .with_published(FeedTimestamp::from_ymd_hms(2026, 12, 14, 12, 0, 0)?),
+        ))
+}
+
+fn serve(feed: &Feed, format: FeedFormat) -> Result<Response, StatusCode> {
+    feed.to_response(format).map_err(|error| {
+        eprintln!("{error}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })
+}
+"""
