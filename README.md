@@ -49,7 +49,7 @@ Read [Getting started](https://github.com/bowerbird-si/laravel-rust-feed/blob/ma
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-feed` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `laravel-rust-feed` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
@@ -57,6 +57,9 @@ Read [Getting started](https://github.com/bowerbird-si/laravel-rust-feed/blob/ma
 <!-- /kit:counts -->
 
 <!-- kit:related -->
+## Related packages
+
+- [`laravel-go-feed`](https://github.com/bowerbird-si/laravel-go-feed): the Go version of this package.
 <!-- /kit:related -->
 
 ## Contributing
