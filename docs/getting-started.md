@@ -4,7 +4,7 @@ Install the crate, build one `Feed` with validated `FeedTimestamp` values, and s
 
 ## Install
 
-Use Rust 1.99 or later with Laravel for Rust 0.5.
+Use Rust 1.99 or later with Laravel for Rust 0.7.
 
 ```shellscript
 cargo add laravel-rust-feed
